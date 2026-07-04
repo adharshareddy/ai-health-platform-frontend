@@ -56,6 +56,11 @@ export async function apiUploadReport(file) {
   return res.data
 }
 
+export async function apiGetReportStatus(reportId) {
+  const res = await API.get(`/reports/${reportId}/status`)
+  return res.data
+}
+
 export async function apiGetMyReports() {
   const res = await API.get('/reports/my-reports')
   return res.data

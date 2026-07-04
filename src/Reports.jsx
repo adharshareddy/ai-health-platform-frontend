@@ -27,17 +27,17 @@ export default function Reports({
       <h1 className="text-4xl font-bold text-blue-900">Upload Medical Report</h1>
       <div className="bg-white rounded-2xl shadow-sm border border-slate-100 p-16 mt-8 text-center">
         <div className="text-7xl mb-4 animate-bounce">🔬</div>
-        <h2 className="text-2xl font-bold text-blue-900 mb-2">Analyzing Your Report…</h2>
-        <p className="text-slate-400 text-sm mb-6">Uploading file and running OCR to extract lab values</p>
+        <h2 className="text-2xl font-bold text-blue-900 mb-2">Processing Your Report…</h2>
+        <p className="text-slate-400 text-sm mb-6">Running OCR to extract lab values — this may take up to 60 seconds</p>
         <div className="flex justify-center gap-3 flex-wrap">
-          {["Uploading file", "Running EasyOCR", "Extracting lab values", "Building analysis"].map((s, i) => (
+          {["File uploaded", "Running EasyOCR", "Extracting lab values", "Building analysis"].map((s, i) => (
             <span key={i} className="bg-blue-50 text-blue-600 text-xs font-semibold px-4 py-2 rounded-full animate-pulse">{s}</span>
           ))}
         </div>
         <div className="mt-8 flex justify-center">
           <div className="w-8 h-8 border-4 border-blue-200 border-t-blue-600 rounded-full animate-spin" />
         </div>
-        <p className="text-slate-300 text-xs mt-4">This may take 15–30 seconds for image OCR</p>
+        <p className="text-slate-300 text-xs mt-4">Checking every 5 seconds for results…</p>
       </div>
     </div>
   )

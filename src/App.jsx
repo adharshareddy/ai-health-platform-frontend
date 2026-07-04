@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react"
+import { useState, useEffect, useRef } from "react"
 import Login from "./Login"
 import Reports from "./Reports"
 import Timeline from "./Timeline"
@@ -7,7 +7,7 @@ import AdminPortal from "./AdminPortal"
 import AIExplanation from "./AIExplanation"
 import Predictions from "./Predictions"
 import Appointments from "./Appointments"
-import { apiGeneratePredictions, apiGetMyPredictions, apiUploadReport, apiSaveAnalysis, apiGetMyReportsFull, apiSoftDeleteReport, apiRestoreReport, apiPermanentDeleteReport, apiGetBinReports, apiCorrectValues, apiResubmitProfile, apiGetMyProfile, apiUpdateMyProfile } from "./services/api"
+import { apiGeneratePredictions, apiGetMyPredictions, apiUploadReport, apiGetReportStatus, apiSaveAnalysis, apiGetMyReportsFull, apiSoftDeleteReport, apiRestoreReport, apiPermanentDeleteReport, apiGetBinReports, apiCorrectValues, apiResubmitProfile, apiGetMyProfile, apiUpdateMyProfile } from "./services/api"
 export function getPatients() {
   try { return JSON.parse(localStorage.getItem("aihealth_patients") || "[]") } catch { return [] }
 }
@@ -1010,6 +1010,8 @@ export default function App() {
   const [analysisResult, setAnalysisResult] = useState(null)
   const [analysisSaved, setAnalysisSaved]   = useState(false)
   const [analysisLabs, setAnalysisLabs]     = useState(null)
+  const [pollingReportId, setPollingReportId] = useState(null)
+  const pollingIntervalRef = useRef(null)
 
   // Runs once on mount: removes stale expired-token keys from localStorage.
   // Kept separate from the useState initializer so that initializer stays a pure function.
@@ -1028,6 +1030,30 @@ export default function App() {
       sessionStorage.removeItem("user")
     }
   }, [])
+
+  useEffect(() => {
+    if (!pollingReportId) return
+    pollingIntervalRef.current = setInterval(async () => {
+      try {
+        const data = await apiGetReportStatus(pollingReportId)
+        if (data.status === "ready" || data.status === "failed") {
+          clearInterval(pollingIntervalRef.current)
+          pollingIntervalRef.current = null
+          setPollingReportId(null)
+          setAnalysisLabs(data.status === "ready" ? (data.extracted_labs || []) : [])
+          setUploadStage("analysis")
+        }
+      } catch (e) {
+        // network hiccup — keep polling
+      }
+    }, 5000)
+    return () => {
+      if (pollingIntervalRef.current) {
+        clearInterval(pollingIntervalRef.current)
+        pollingIntervalRef.current = null
+      }
+    }
+  }, [pollingReportId])
 
   useEffect(() => {
     if (!user || user.role !== "patient") return
@@ -1146,16 +1172,21 @@ async function handleSaveToTimeline(result) {
     setUploadStage("uploading")
     try {
       const res = await apiUploadReport(uploadFile)
-      setAnalysisLabs(res.extracted_labs || [])
-      setUploadStage("analysis")
+      // Backend now returns immediately: {report_id, status: "processing", message}
+      setPollingReportId(res.report_id)
     } catch (err) {
-      console.error("Upload/OCR failed:", err)
+      console.error("Upload failed:", err)
       setAnalysisLabs([])
       setUploadStage("analysis")
     }
   }
 
   function handleReset() {
+    if (pollingIntervalRef.current) {
+      clearInterval(pollingIntervalRef.current)
+      pollingIntervalRef.current = null
+    }
+    setPollingReportId(null)
     setUploadFile(null); setUploadFileData(null); setUploadFileType(null)
     setUploadStage("choose"); setAnalysisResult(null); setAnalysisSaved(false)
     setAnalysisLabs(null)
