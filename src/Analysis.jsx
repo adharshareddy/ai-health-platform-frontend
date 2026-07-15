@@ -274,7 +274,7 @@ export default function Analysis({ fileName, patientName, existingResult, labs, 
 
       <div className="mb-6">
         <h1 className="text-4xl font-bold text-blue-900">Analysis Results</h1>
-        <p className="text-slate-400 mt-1 text-sm">File: {fileName} · Values extracted by EasyOCR</p>
+        <p className="text-slate-400 mt-1 text-sm">File: {fileName} · Values extracted automatically from your report</p>
       </div>
 
       {/* No-data banner */}

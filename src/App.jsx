@@ -7,58 +7,37 @@ import AdminPortal from "./AdminPortal"
 import AIExplanation from "./AIExplanation"
 import Predictions from "./Predictions"
 import Appointments from "./Appointments"
-import { apiGeneratePredictions, apiGetMyPredictions, apiUploadReport, apiGetReportStatus, apiSaveAnalysis, apiGetMyReportsFull, apiSoftDeleteReport, apiRestoreReport, apiPermanentDeleteReport, apiGetBinReports, apiCorrectValues, apiResubmitProfile, apiGetMyProfile, apiUpdateMyProfile } from "./services/api"
-export function getPatients() {
-  try { return JSON.parse(localStorage.getItem("aihealth_patients") || "[]") } catch { return [] }
+import { apiGeneratePredictions, apiUploadReport, apiGetReportStatus, apiSaveAnalysis, apiGetMyReportsFull, apiSoftDeleteReport, apiRestoreReport, apiPermanentDeleteReport, apiGetBinReports, apiCorrectValues, apiResubmitProfile, apiGetMyProfile, apiUpdateMyProfile, apiGetMyDoctorNotes } from "./services/api"
+
+// All patient/doctor data lives on the backend now.
+// sessionStorage is used only for the auth token + logged-in user identity.
+
+// Doctor notes are stored as JSON in the backend `note` column — parse with a
+// plain-text fallback for any legacy rows.
+export function parseDoctorNote(n) {
+  let data = {}
+  try { data = JSON.parse(n.note) } catch { data = { text: n.note } }
+  const createdDate = n.created_at
+    ? new Date(n.created_at).toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" })
+    : ""
+  return {
+    id: String(n.note_id),
+    patientId: n.patient_id,
+    type: n.note_type === "approved_recommendations" ? "approved_recommendations" : undefined,
+    date: data.date || createdDate,
+    doctor: data.doctor || "Doctor",
+    text: data.text || "",
+    prescription: data.prescription || "",
+    notes: data.notes || "",
+    followUp: data.followUp || "",
+    reportId: data.reportId != null ? String(data.reportId) : null,
+    reportName: data.reportName || null,
+  }
 }
-export function savePatient(patient) {
-  const list = getPatients()
-  const exists = list.findIndex(p => p.email === patient.email)
-  if (exists >= 0) { list[exists] = { ...list[exists], ...patient } } else { list.push(patient) }
-  localStorage.setItem("aihealth_patients", JSON.stringify(list))
-}
-export function getReports() {
-  try { return JSON.parse(localStorage.getItem("aihealth_reports") || "[]") } catch { return [] }
-}
-export function saveReport(report) {
-  const list = getReports()
-  list.push(report)
-  localStorage.setItem("aihealth_reports", JSON.stringify(list))
-}
-export function deleteReportById(id) {
-  const list = getReports().filter(r => r.id !== id)
-  localStorage.setItem("aihealth_reports", JSON.stringify(list))
-  // Delete all diagnoses linked to this report using strict string comparison
-  const diags = getDiagnoses().filter(d => {
-    if (!d.reportId) return true
-    return String(d.reportId) !== String(id)
-  })
-  localStorage.setItem("aihealth_diagnoses", JSON.stringify(diags))
-}
-export function deleteAllReportsByEmail(email) {
-  const allReports = getReports()
-  const remaining = allReports.filter(r => r.patientEmail !== email)
-  localStorage.setItem("aihealth_reports", JSON.stringify(remaining))
-  // Delete ALL diagnoses for this patient regardless of reportId
-  const diags = getDiagnoses().filter(d => d.patientEmail !== email)
-  localStorage.setItem("aihealth_diagnoses", JSON.stringify(diags))
-}
-export function getDiagnoses() {
-  try { return JSON.parse(localStorage.getItem("aihealth_diagnoses") || "[]") } catch { return [] }
-}
-export function saveDiagnosis(diagnosis) {
-  const list = getDiagnoses()
-  list.push(diagnosis)
-  localStorage.setItem("aihealth_diagnoses", JSON.stringify(list))
-}
-export function getDoctors() {
-  try { return JSON.parse(localStorage.getItem("aihealth_doctors") || "[]") } catch { return [] }
-}
-export function saveDoctor(doctor) {
-  const list = getDoctors()
-  const exists = list.findIndex(d => d.email === doctor.email)
-  if (exists >= 0) { list[exists] = { ...list[exists], ...doctor } } else { list.push(doctor) }
-  localStorage.setItem("aihealth_doctors", JSON.stringify(list))
+
+// Newest first — the canonical order for every report list in the app.
+export function sortReportsDesc(reports) {
+  return [...reports].sort((a, b) => new Date(b.rawDate || 0) - new Date(a.rawDate || 0))
 }
 
 function NavBtn({ icon, label, active, onClick, badge }) {
@@ -80,14 +59,33 @@ function NavBtn({ icon, label, active, onClick, badge }) {
 }
 
 function Sidebar({ name, role, onLogout, children }) {
+  const [open, setOpen] = useState(false)
   return (
-    <div className="w-[260px] min-h-screen bg-gradient-to-b from-blue-900 to-blue-800 flex flex-col flex-shrink-0 p-5">
+    <>
+      {/* Mobile top bar with hamburger (hidden on md+) */}
+      <div className="md:hidden fixed top-0 inset-x-0 z-40 bg-blue-900 flex items-center gap-3 px-4 py-3 shadow-md">
+        <button onClick={() => setOpen(true)} aria-label="Open menu"
+          className="text-white text-2xl leading-none px-1">☰</button>
+        <span className="text-white font-bold text-base">🩺 AI Health</span>
+        <span className="text-white/40 text-xs ml-auto">{role}</span>
+      </div>
+      {/* Backdrop for the mobile drawer */}
+      {open && (
+        <div className="md:hidden fixed inset-0 bg-black/50 z-40" onClick={() => setOpen(false)} />
+      )}
+      <div className={`w-[260px] bg-gradient-to-b from-blue-900 to-blue-800 flex flex-col flex-shrink-0 p-5
+        fixed inset-y-0 left-0 z-50 transform transition-transform duration-200 overflow-y-auto
+        ${open ? "translate-x-0" : "-translate-x-full"}
+        md:static md:translate-x-0 md:min-h-screen`}
+        onClick={() => setOpen(false)}>
       <div className="flex items-center gap-3 mb-8">
         <div className="w-9 h-9 rounded-xl bg-white/15 flex items-center justify-center text-lg">🩺</div>
         <div>
           <p className="text-white font-bold text-lg leading-none">AI Health</p>
           <p className="text-white/40 text-xs mt-0.5">{role}</p>
         </div>
+        <button onClick={e => { e.stopPropagation(); setOpen(false) }} aria-label="Close menu"
+          className="md:hidden ml-auto text-white/60 hover:text-white text-xl px-1">✕</button>
       </div>
       <div className="flex-1">{children}</div>
       <div className="border-t border-white/10 pt-4 mt-4">
@@ -105,7 +103,8 @@ function Sidebar({ name, role, onLogout, children }) {
           🚪 Logout
         </button>
       </div>
-    </div>
+      </div>
+    </>
   )
 }
 
@@ -120,14 +119,15 @@ function StatCard({ icon, label, value, valueColor, iconBg }) {
 }
 
 function Dashboard({ reports, onGoToReports, onDeleteReport }) {
-  const lastReport = reports.length > 0 ? reports[reports.length - 1] : null
+  // Reports are kept newest-first, so index 0 is the latest report.
+  const lastReport = reports.length > 0 ? reports[0] : null
   return (
     <div>
       <div className="mb-8">
-        <h1 className="text-4xl font-bold text-blue-900">Dashboard</h1>
+        <h1 className="text-3xl md:text-4xl font-bold text-blue-900">Dashboard</h1>
         <p className="text-slate-400 mt-1 text-sm">Welcome back! Here's your health summary.</p>
       </div>
-      <div className="grid grid-cols-3 gap-4 mb-6">
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-6">
         <StatCard icon="📄" label="Total Reports" value={reports.length} valueColor="text-blue-900" iconBg="bg-blue-50" />
         <StatCard icon="💚" label="Health Score"
           value={lastReport ? lastReport.healthScore : "—"}
@@ -137,8 +137,8 @@ function Dashboard({ reports, onGoToReports, onDeleteReport }) {
           value={lastReport ? lastReport.metrics.filter(m => m.status === "High").length : 0}
           valueColor="text-red-500" iconBg="bg-red-50" />
       </div>
-      <div className="grid grid-cols-3 gap-4">
-        <div className="col-span-2 bg-white rounded-2xl shadow-sm border border-slate-100 p-6">
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+        <div className="lg:col-span-2 bg-white rounded-2xl shadow-sm border border-slate-100 p-6">
           <h2 className="text-base font-semibold text-blue-900 mb-4">Recent Reports</h2>
           {reports.length === 0 ? (
             <div className="text-center py-10">
@@ -149,7 +149,7 @@ function Dashboard({ reports, onGoToReports, onDeleteReport }) {
               </button>
             </div>
           ) : (
-            [...reports].reverse().slice(0, 5).map((r, i) => (
+            reports.slice(0, 5).map((r, i) => (
               <div key={i} className={`flex items-center justify-between py-3 ${i < 4 ? "border-b border-slate-50" : ""}`}>
                 <div className="flex items-center gap-3">
                   <div className="w-9 h-9 rounded-xl bg-slate-50 flex items-center justify-center">📄</div>
@@ -269,7 +269,7 @@ function Profile({ user, onUpdate }) {
             {editing ? "✕ Cancel" : "✏️ Edit Profile"}
           </button>
         </div>
-        <div className="grid grid-cols-2 gap-5">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
           {[
             { label:"Full Name",   value:name,       setter:setName,   placeholder:"Your full name",  editable:true  },
             { label:"Email",       value:user.email, setter:null,      placeholder:"",                editable:false },
@@ -336,8 +336,11 @@ function MyReports({ reports, userEmail, onDeleteReport, onClearAllReports, onUp
   const [savingEdits, setSavingEdits]   = useState(false)
 
   useEffect(() => {
-    const all = getDiagnoses()
-    setDoctorNotes(all.filter(d => d.patientEmail === userEmail))
+    let cancelled = false
+    apiGetMyDoctorNotes()
+      .then(notes => { if (!cancelled) setDoctorNotes((notes || []).map(parseDoctorNote)) })
+      .catch(() => { if (!cancelled) setDoctorNotes([]) })
+    return () => { cancelled = true }
   }, [userEmail, reports])
 
   async function loadBinReports() {
@@ -400,7 +403,8 @@ function MyReports({ reports, userEmail, onDeleteReport, onClearAllReports, onUp
     setEditMode(false)
   }
 
-  const filtered = [...reports].reverse().filter(r => {
+  // Reports are already newest-first.
+  const filtered = reports.filter(r => {
     const matchSearch = r.fileName?.toLowerCase().includes(search.toLowerCase())
       || r.reportType?.toLowerCase().includes(search.toLowerCase())
     const matchFilter =
@@ -418,9 +422,10 @@ function MyReports({ reports, userEmail, onDeleteReport, onClearAllReports, onUp
     Low:        { text:"text-blue-600",   bg:"bg-blue-50"   },
   }
 
-  if (viewing !== null) {
-    const rep = [...reports].reverse()[viewing]
-    if (!rep) { setViewing(null); return null }
+  // `viewing` holds the report id — stable across deletes and re-sorts.
+  const viewingReport = viewing !== null ? reports.find(r => String(r.id) === String(viewing)) : null
+  if (viewingReport) {
+    const rep = viewingReport
     const pdfSrc = rep.fileData || null
     const repDiagnoses = doctorNotes.filter(d => String(d.reportId) === String(rep.id))
 
@@ -501,7 +506,7 @@ function MyReports({ reports, userEmail, onDeleteReport, onClearAllReports, onUp
                 ✏️ Some values were manually entered or corrected by the patient/reviewer.
               </div>
             )}
-            <div className="grid grid-cols-3 gap-4 mb-5">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-5">
               {[
                 { l:"Total Tests", v:rep.metrics.length,                                                  c:"text-blue-900"   },
                 { l:"Risk Alerts", v:rep.metrics.filter(m => m.status==="High"||m.status==="Low").length, c:"text-red-500"    },
@@ -733,7 +738,7 @@ function MyReports({ reports, userEmail, onDeleteReport, onClearAllReports, onUp
                 ))}
               </div>
             </div>
-            <div className="grid grid-cols-4 gap-3 mb-5">
+            <div className="grid grid-cols-2 md:grid-cols-4 gap-3 mb-5">
               {[
                 { l:"Total Saved", v:reports.length,                                                           c:"text-blue-900"   },
                 { l:"High Risk",   v:reports.filter(r => r.metrics.some(m => m.status==="High")).length,       c:"text-red-500"    },
@@ -751,7 +756,6 @@ function MyReports({ reports, userEmail, onDeleteReport, onClearAllReports, onUp
             ) : (
               <div className="flex flex-col gap-3">
                 {filtered.map((r, i) => {
-                  const originalIndex = [...reports].reverse().indexOf(r)
                   const hasAlerts = r.metrics.some(m => m.status === "High")
                   const hasBorder = r.metrics.some(m => m.status === "Borderline")
                   return (
@@ -759,8 +763,8 @@ function MyReports({ reports, userEmail, onDeleteReport, onClearAllReports, onUp
                       <div className="flex items-center gap-4">
                         <div className={`w-12 h-12 rounded-2xl flex items-center justify-center text-2xl flex-shrink-0 cursor-pointer
                           ${hasAlerts ? "bg-red-50" : hasBorder ? "bg-yellow-50" : "bg-green-50"}`}
-                          onClick={() => { setViewing(originalIndex); setActiveTab("file") }}>📄</div>
-                        <div className="flex-1 min-w-0 cursor-pointer" onClick={() => { setViewing(originalIndex); setActiveTab("file") }}>
+                          onClick={() => { setViewing(r.id); setActiveTab("file") }}>📄</div>
+                        <div className="flex-1 min-w-0 cursor-pointer" onClick={() => { setViewing(r.id); setActiveTab("file") }}>
                           <div className="flex items-center gap-2 flex-wrap">
                             <p className="font-semibold text-slate-800">{r.fileName}</p>
                             {hasAlerts && <span className="text-xs font-bold px-2 py-0.5 rounded-full bg-red-50 text-red-600">⚠️ Alert</span>}
@@ -778,7 +782,7 @@ function MyReports({ reports, userEmail, onDeleteReport, onClearAllReports, onUp
                         </div>
                         <div className={`rounded-2xl px-4 py-3 text-center flex-shrink-0 cursor-pointer
                           ${r.healthScore >= 80 ? "bg-green-50" : r.healthScore >= 60 ? "bg-yellow-50" : "bg-red-50"}`}
-                          onClick={() => { setViewing(originalIndex); setActiveTab("file") }}>
+                          onClick={() => { setViewing(r.id); setActiveTab("file") }}>
                           <p className="text-xs text-slate-400 mb-0.5">Score</p>
                           <p className={`text-2xl font-bold ${r.healthScore >= 80 ? "text-green-600" : r.healthScore >= 60 ? "text-yellow-600" : "text-red-500"}`}>{r.healthScore}</p>
                         </div>
@@ -884,6 +888,7 @@ function mapBackendReport(r, userEmail, userName) {
     patientEmail: userEmail || "",
     fileName: r.file_name,
     date,
+    rawDate: dt || null,
     fileData: null,
     fileType: r.file_type,
     reportType: r.report_type,
@@ -1004,8 +1009,6 @@ export default function App() {
   const [doctorResubmitted, setDoctorResubmitted] = useState(false)
   const [reports, setReports]               = useState([])
   const [uploadFile, setUploadFile]         = useState(null)
-  const [uploadFileData, setUploadFileData] = useState(null)
-  const [uploadFileType, setUploadFileType] = useState(null)
   const [uploadStage, setUploadStage]       = useState("choose")
   const [analysisResult, setAnalysisResult] = useState(null)
   const [analysisSaved, setAnalysisSaved]   = useState(false)
@@ -1013,7 +1016,7 @@ export default function App() {
   const [pollingReportId, setPollingReportId] = useState(null)
   const pollingIntervalRef = useRef(null)
 
-  // Runs once on mount: removes stale expired-token keys from localStorage.
+  // Runs once on mount: removes stale expired-token keys from sessionStorage.
   // Kept separate from the useState initializer so that initializer stays a pure function.
   useEffect(() => {
     const rawToken = sessionStorage.getItem("token")
@@ -1062,13 +1065,12 @@ export default function App() {
       try {
         const backendReports = await apiGetMyReportsFull()
         if (cancelled) return
-        if (backendReports && backendReports.length > 0) {
-          setReports(backendReports.map(r => mapBackendReport(r, user.email, user.name)))
-        } else {
-          setReports(getReports().filter(r => r.patientEmail === user.email))
-        }
+        // Backend is the single source of truth; keep newest-first everywhere.
+        setReports(sortReportsDesc(
+          (backendReports || []).map(r => mapBackendReport(r, user.email, user.name))
+        ))
       } catch {
-        if (!cancelled) setReports(getReports().filter(r => r.patientEmail === user.email))
+        if (!cancelled) setReports([])
       }
     })()
     return () => { cancelled = true }
@@ -1084,74 +1086,36 @@ export default function App() {
   }
 
   function handleRegister(userObj) {
+    // Registration is persisted by the backend (/auth/register) — nothing local to save.
     const rawName = userObj.name || userObj.email.split("@")[0]
     const cleanName = rawName.replace(/[._]/g, " ").replace(/\b\w/g, c => c.toUpperCase()).trim()
-    const newUser = { ...userObj, name: cleanName }
-    if (newUser.role === "doctor") {
-      saveDoctor({
-        email: newUser.email, name: newUser.name,
-        spec: newUser.spec || "General Physician",
-        role: "doctor",
-        joinedDate: new Date().toLocaleDateString("en-IN", { day:"2-digit", month:"short", year:"numeric" }),
-      })
-    } else {
-      savePatient({
-        email: newUser.email, name: newUser.name,
-        age: newUser.age || "", gender: newUser.gender || "",
-        phone: newUser.phone || "", blood: newUser.blood || "",
-        role: "patient", lastScore: null, lastVisit: null, condition: "New Patient",
-      })
-    }
-    setUser(newUser)
+    setUser({ ...userObj, name: cleanName })
     setPage("dashboard")
   }
 
 async function handleSaveToTimeline(result) {
-  const date = new Date().toLocaleDateString("en-IN", { day:"2-digit", month:"short", year:"numeric" })
-  const localReport = {
-    ...result,
-    id: Date.now().toString(),
-    patientName: user?.name || result.patientName,
-    patientEmail: user?.email,
-    fileName: uploadFile?.name,
-    date,
-    fileData: uploadFileData,
-    fileType: uploadFileType,
-    ai_explanation: null,
-  }
-  saveReport(localReport)
-  setReports(prev => [...prev, localReport])
-  savePatient({
-    email: user.email, name: user.name,
-    age: user.age || "", gender: user.gender || "",
-    phone: user.phone || "", blood: user.blood || "",
-    role: "patient", lastScore: result.healthScore,
-    lastVisit: date, condition: result.reportType,
-  })
-  setAnalysisSaved(true)
-
-  // Save full analysis to backend — also triggers Claude AI explanation generation
+  // Persist the analysis to the backend, then reload the authoritative list.
+  // The uploaded file itself already lives on the server (from "Upload & Analyze");
+  // nothing is stored in localStorage.
   try {
-    const saved = await apiSaveAnalysis({
+    await apiSaveAnalysis({
       report_type: result.reportType,
       health_score: result.healthScore,
       summary: result.summary,
       recommendations: result.recommendations,
       metrics: result.metrics,
       file_name: uploadFile?.name || "analysis",
-      file_type: uploadFileType || "application/octet-stream",
+      file_type: uploadFile?.type || "application/octet-stream",
     })
-    // Update state with the AI explanation returned from backend
-    if (saved?.ai_explanation) {
-      setReports(prev => prev.map(r =>
-        r.id === localReport.id ? { ...r, id: String(saved.report_id), ai_explanation: saved.ai_explanation } : r
-      ))
-    }
+    const backendReports = await apiGetMyReportsFull()
+    setReports(sortReportsDesc(
+      (backendReports || []).map(r => mapBackendReport(r, user?.email, user?.name))
+    ))
+    setAnalysisSaved(true)
   } catch (err) {
     console.error("Backend save-analysis failed:", err)
   }
 
-  // File was already uploaded + OCR'd when the user clicked "Upload & Analyze"
   apiGeneratePredictions().catch(() => {})
 }
 
@@ -1162,9 +1126,13 @@ async function handleSaveToTimeline(result) {
     } catch {}
   }
 
-  function handleClearAllReports() {
-    deleteAllReportsByEmail(user.email)
+  async function handleClearAllReports() {
+    // Soft-delete every report on the backend (moves them to the bin).
+    const toDelete = [...reports]
     setReports([])
+    await Promise.all(
+      toDelete.map(r => apiSoftDeleteReport(Number(r.id)).catch(() => {}))
+    )
   }
 
   async function handleUpload() {
@@ -1187,7 +1155,7 @@ async function handleSaveToTimeline(result) {
       pollingIntervalRef.current = null
     }
     setPollingReportId(null)
-    setUploadFile(null); setUploadFileData(null); setUploadFileType(null)
+    setUploadFile(null)
     setUploadStage("choose"); setAnalysisResult(null); setAnalysisSaved(false)
     setAnalysisLabs(null)
   }
@@ -1236,7 +1204,7 @@ async function handleSaveToTimeline(result) {
     return (
       <div className="flex min-h-screen bg-slate-50">
         <Sidebar name={user.name} role="Doctor Portal" onLogout={handleLogout} />
-        <div className="flex-1 p-10 overflow-y-auto"><DoctorPortal doctorName={user.name} doctorEmail={user.email} /></div>
+        <div className="flex-1 w-full min-w-0 p-4 pt-16 md:p-10 md:pt-10 overflow-y-auto"><DoctorPortal doctorName={user.name} doctorEmail={user.email} /></div>
       </div>
     )
   }
@@ -1286,11 +1254,11 @@ async function handleSaveToTimeline(result) {
         {page==="dashboard" && <Dashboard reports={reports} onGoToReports={() => setPage("reports")} onDeleteReport={handleDeleteReport} />}
         {page==="reports" && (
           <Reports
-            file={uploadFile} fileData={uploadFileData} fileType={uploadFileType}
+            file={uploadFile}
             stage={uploadStage} analysisResult={analysisResult} analysisSaved={analysisSaved}
             patientName={user?.name}
             labs={analysisLabs}
-            onFileSelect={(f, d, t) => { setUploadFile(f); setUploadFileData(d); setUploadFileType(t) }}
+            onFileSelect={f => setUploadFile(f)}
             onUpload={handleUpload}
             onShowAnalysis={() => setUploadStage("analysis")}
             onBackToUpload={() => setUploadStage("choose")}

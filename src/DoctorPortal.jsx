@@ -1,13 +1,33 @@
 import { useState, useEffect } from "react"
-import { getPatients, getReports, getDiagnoses, saveDiagnosis, savePatient } from "./App"
+import { parseDoctorNote } from "./App"
 import {
-  apiGetMyPatients, apiGetPatientNotes, apiAddDoctorNote, apiGetPatientLabs, apiGetPatientPredictions,
+  apiGetMyPatients, apiGetPatientNotes, apiAddDoctorNote,
+  apiGetPatientReports, apiUpdatePatientInfo,
   apiGetMyPendingAppointments, apiGetMyUpcomingAppointments,
   apiDoctorApproveAppointment, apiDoctorRejectAppointment,
   apiDoctorCancelAppointment, apiDoctorRescheduleAppointment,
   apiGetMyAvailability, apiSetDoctorAvailability,
   apiDownloadDoctorSchedulePDF, apiDownloadPatientRecordPDF,
 } from "./services/api"
+
+// Map a backend ReportFullResponse to the shape this portal renders.
+// Backend returns reports newest-first; we keep that order everywhere.
+function mapDoctorReport(r) {
+  const dt = r.analyzed_at || r.upload_date
+  return {
+    id: String(r.report_id),
+    fileName: r.file_name,
+    fileType: r.file_type,
+    fileData: null, // original files live on the server only
+    date: dt ? new Date(dt).toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" }) : "",
+    rawDate: dt || null,
+    reportType: r.report_type,
+    healthScore: r.health_score,
+    metrics: r.metrics || [],
+    summary: r.summary,
+    recommendations: r.recommendations || [],
+  }
+}
 const metricStyle = {
   Normal:     { text:"text-green-600",  bg:"bg-green-50"  },
   Borderline: { text:"text-yellow-600", bg:"bg-yellow-50" },
@@ -23,7 +43,7 @@ const statusStyle = {
 
 function getPatientStatus(reports) {
   if (!reports || reports.length === 0) return "Healthy"
-  const latest = reports[reports.length - 1]
+  const latest = reports[0] // newest-first
   const highCount = latest.metrics.filter(m => m.status === "High").length
   if (highCount >= 2) return "Critical"
   if (highCount === 1) return "Moderate"
@@ -87,7 +107,6 @@ export default function DoctorPortal({ doctorName, doctorEmail }) {
   const [editGender, setEditGender]         = useState("")
   const [editPhone, setEditPhone]           = useState("")
   const [editBlood, setEditBlood]           = useState("")
-  const [editCondition, setEditCondition]   = useState("")
   const [patientSaved, setPatientSaved]     = useState(false)
 
   const [approvedRecs, setApprovedRecs]     = useState({})
@@ -131,24 +150,28 @@ export default function DoctorPortal({ doctorName, doctorEmail }) {
   async function loadPatients() {
     try {
       const backendPatients = await apiGetMyPatients()
-      const allReports = getReports()
-      const enriched = (backendPatients || []).map(p => {
-        const reports = allReports.filter(r => r.patientEmail === p.email)
-        const latest = reports.length > 0 ? reports[reports.length - 1] : null
-        const now = Date.now()
-        const newReports = reports.filter(r => r.id && (now - parseInt(r.id)) < 86400000).length
+      const now = Date.now()
+      const enriched = await Promise.all((backendPatients || []).map(async p => {
+        let reports = []
+        try {
+          reports = ((await apiGetPatientReports(p.patient_id)) || []).map(mapDoctorReport)
+        } catch { reports = [] }
+        const latest = reports[0] || null // newest-first
+        const newReports = reports.filter(r =>
+          r.rawDate && (now - new Date(r.rawDate).getTime()) < 86400000
+        ).length
         return {
           ...p,
-          blood: p.blood_group || p.blood || "",
+          blood: p.blood_group || "",
           reportsCount: reports.length,
           newReports,
           latestReport: latest,
           score: latest ? latest.healthScore : null,
-          status: getPatientStatus(reports.length > 0 ? reports : []),
-          condition: latest ? latest.reportType : (p.condition || "New Patient"),
-          lastVisit: latest ? latest.date : (p.last_visit || "No visits yet"),
+          status: getPatientStatus(reports),
+          condition: latest ? latest.reportType : "New Patient",
+          lastVisit: latest ? latest.date : "No visits yet",
         }
-      })
+      }))
       setPatients(enriched)
     } catch (err) {
       console.error("Failed to load patients:", err)
@@ -157,25 +180,13 @@ export default function DoctorPortal({ doctorName, doctorEmail }) {
   }
 
   async function loadPatientData(patient) {
-  try {
-    const [notes, labs] = await Promise.all([
+    const [notes, reports] = await Promise.all([
       apiGetPatientNotes(patient.patient_id).catch(() => []),
-      apiGetPatientLabs(patient.patient_id).catch(() => []),
+      apiGetPatientReports(patient.patient_id).catch(() => []),
     ])
-    setPatientDiagnoses(notes || [])
-    // Keep localStorage reports as fallback
-    const allReports = getReports()
-    const reports = allReports.filter(r => r.patientEmail === patient.email)
-    setPatientReports(reports)
-  } catch (err) {
-    console.error("Patient data load error:", err)
-    const allReports = getReports()
-    const reports = allReports.filter(r => r.patientEmail === patient.email)
-    setPatientReports(reports)
-    const allDiags = getDiagnoses()
-    setPatientDiagnoses(allDiags.filter(d => d.patientEmail === patient.email))
+    setPatientDiagnoses((notes || []).map(parseDoctorNote))
+    setPatientReports((reports || []).map(mapDoctorReport))
   }
-}
 
   async function handleSelectPatient(p) {
   setSelected(p)
@@ -186,68 +197,81 @@ export default function DoctorPortal({ doctorName, doctorEmail }) {
   setEditingPatient(false)
   setEditAge(p.age || ""); setEditGender(p.gender || "")
   setEditPhone(p.phone || ""); setEditBlood(p.blood || "")
-  setEditCondition(p.condition || "")
   setApprovedRecs({})
   await loadPatientData(p)
 }
 
-  function handleSaveDiagnosis() {
+  async function handleSaveDiagnosis() {
     if (!diagText.trim()) return
     const date = new Date().toLocaleDateString("en-IN", { day:"2-digit", month:"short", year:"numeric" })
-    const newDiag = {
-      id: Date.now().toString(),
-      patientEmail: selected.email,
-      patientName: selected.name,
-      reportId: selectedReport?.id || null,
-      reportName: selectedReport?.fileName || null,
-      date,
-      doctor: doctorName || "Doctor",
-      doctorEmail: doctorEmail || "",
-      text: diagText,
-      prescription: prescText,
-      notes,
-      followUp,
+    try {
+      const saved = await apiAddDoctorNote({
+        patient_id: selected.patient_id,
+        note_type: "diagnosis",
+        note: JSON.stringify({
+          text: diagText,
+          prescription: prescText,
+          notes,
+          followUp,
+          reportId: selectedReport?.id || null,
+          reportName: selectedReport?.fileName || null,
+          doctor: doctorName || "Doctor",
+          date,
+        }),
+      })
+      setPatientDiagnoses(prev => [...prev, parseDoctorNote(saved)])
+      setDiagText(""); setPrescText(""); setNotes(""); setFollowUp("")
+      setSavedMsg(true)
+      setTimeout(() => setSavedMsg(false), 3000)
+    } catch (err) {
+      console.error("Failed to save diagnosis:", err)
     }
-    saveDiagnosis(newDiag)
-    setPatientDiagnoses(prev => [...prev, newDiag])
-    setDiagText(""); setPrescText(""); setNotes(""); setFollowUp("")
-    setSavedMsg(true)
-    setTimeout(() => setSavedMsg(false), 3000)
   }
 
-  function handleSavePatientInfo() {
-    const updated = { ...selected, age: editAge, gender: editGender, phone: editPhone, blood: editBlood, condition: editCondition }
-    savePatient(updated)
-    setSelected(updated)
-    setEditingPatient(false)
-    setPatientSaved(true)
-    setTimeout(() => setPatientSaved(false), 2000)
-    loadPatients()
+  async function handleSavePatientInfo() {
+    try {
+      await apiUpdatePatientInfo(selected.patient_id, {
+        age: editAge ? parseInt(editAge, 10) : null,
+        gender: editGender || null,
+        phone: editPhone || null,
+        blood_group: editBlood || null,
+      })
+      const updated = { ...selected, age: editAge, gender: editGender, phone: editPhone, blood: editBlood }
+      setSelected(updated)
+      setEditingPatient(false)
+      setPatientSaved(true)
+      setTimeout(() => setPatientSaved(false), 2000)
+      loadPatients()
+    } catch (err) {
+      console.error("Failed to update patient info:", err)
+    }
   }
 
-  function handleApproveRecommendations(reportId, recs) {
+  async function handleApproveRecommendations(reportId, recs) {
     const key = reportId || "general"
-    setApprovedRecs(prev => ({ ...prev, [key]: recs }))
     const date = new Date().toLocaleDateString("en-IN", { day:"2-digit", month:"short", year:"numeric" })
-    const approveDiag = {
-      id: Date.now().toString(),
-      patientEmail: selected.email,
-      patientName: selected.name,
-      reportId: reportId || null,
-      reportName: selectedReport?.fileName || null,
-      date,
-      doctor: doctorName || "Doctor",
-      doctorEmail: doctorEmail || "",
-      text: "AI Recommendations Approved by Doctor.",
-      prescription: recs.join(" | "),
-      notes: "Doctor has reviewed and approved the AI-generated recommendations for this report.",
-      followUp: "",
-      type: "approved_recommendations",
+    try {
+      const saved = await apiAddDoctorNote({
+        patient_id: selected.patient_id,
+        note_type: "approved_recommendations",
+        note: JSON.stringify({
+          text: "AI Recommendations Approved by Doctor.",
+          prescription: recs.join(" | "),
+          notes: "Doctor has reviewed and approved the AI-generated recommendations for this report.",
+          followUp: "",
+          reportId: reportId || null,
+          reportName: selectedReport?.fileName || null,
+          doctor: doctorName || "Doctor",
+          date,
+        }),
+      })
+      setApprovedRecs(prev => ({ ...prev, [key]: recs }))
+      setPatientDiagnoses(prev => [...prev, parseDoctorNote(saved)])
+      setApproveMsg(true)
+      setTimeout(() => setApproveMsg(false), 3000)
+    } catch (err) {
+      console.error("Failed to approve recommendations:", err)
     }
-    saveDiagnosis(approveDiag)
-    setPatientDiagnoses(prev => [...prev, approveDiag])
-    setApproveMsg(true)
-    setTimeout(() => setApproveMsg(false), 3000)
   }
 
   // ── Appointments handlers
@@ -353,11 +377,10 @@ export default function DoctorPortal({ doctorName, doctorEmail }) {
   // ── PATIENT DETAIL VIEW ──
   if (selected) {
 
-    // FIX: scan ALL reports for the most recent value of each vital type
+    // Scan ALL reports for the most recent value of each vital type
     function getBestMetricValue(names) {
-      // Go through all reports newest first, find the first match for any name
-      const sorted = [...patientReports].reverse()
-      for (const report of sorted) {
+      // patientReports is already newest-first
+      for (const report of patientReports) {
         for (const name of names) {
           const m = report.metrics.find(x => x.name.toLowerCase().includes(name.toLowerCase()))
           if (m && m.value !== "—") return { value: m.value, status: m.status }
@@ -373,7 +396,7 @@ export default function DoctorPortal({ doctorName, doctorEmail }) {
       { l:"Pulse Rate",     ...getBestMetricValue(["pulse","heart rate"]),               unit:"bpm"   },
     ]
 
-    const latestReport  = patientReports.length > 0 ? patientReports[patientReports.length - 1] : null
+    const latestReport  = patientReports.length > 0 ? patientReports[0] : null
     const latestMetrics = latestReport ? latestReport.metrics : []
 
     // PDF viewer overlay
@@ -498,7 +521,7 @@ export default function DoctorPortal({ doctorName, doctorEmail }) {
                     📊 Vitals pulled from {patientReports.length} report{patientReports.length > 1 ? "s" : ""} — showing most recent value per metric
                   </p>
                 </div>
-                <div className="grid grid-cols-4 gap-4 mb-5">
+                <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 mb-5">
                   {vitals.map(v => (
                     <div key={v.l} className={`bg-white rounded-2xl shadow-sm p-5 border-l-4 ${v.status === "High" ? "border-red-400" : v.status === "Borderline" ? "border-yellow-400" : "border-green-400"}`}>
                       <p className="text-slate-400 text-xs mb-1">{v.l}</p>
@@ -572,7 +595,7 @@ export default function DoctorPortal({ doctorName, doctorEmail }) {
               </div>
             ) : (
               <div className="flex flex-col gap-4">
-                {[...patientReports].reverse().map((r, i) => (
+                {patientReports.map((r, i) => (
                   <div key={i} className="bg-white rounded-2xl shadow-sm border border-slate-100 overflow-hidden">
                     {/* Report header — always visible */}
                     <div
@@ -667,7 +690,7 @@ export default function DoctorPortal({ doctorName, doctorEmail }) {
             ) : (
               <>
                 <div className="flex gap-2 mb-4 flex-wrap">
-                  {[...patientReports].reverse().map((r, i) => (
+                  {patientReports.map((r, i) => (
                     <button key={i} onClick={() => setSelectedReport(r)}
                       className={`px-4 py-2 rounded-xl text-xs font-semibold transition-all
                         ${selectedReport?.id === r.id || (!selectedReport && i === 0)
@@ -677,7 +700,7 @@ export default function DoctorPortal({ doctorName, doctorEmail }) {
                   ))}
                 </div>
                 {(() => {
-                  const rep = selectedReport || patientReports[patientReports.length - 1]
+                  const rep = selectedReport || patientReports[0]
                   return (
                     <div className="bg-white rounded-2xl shadow-sm border border-slate-100 p-6">
                       <div className="flex items-center justify-between mb-4">
@@ -723,7 +746,7 @@ export default function DoctorPortal({ doctorName, doctorEmail }) {
             ) : (
               <>
                 <div className="flex gap-2 mb-4 flex-wrap">
-                  {[...patientReports].reverse().map((r, i) => (
+                  {patientReports.map((r, i) => (
                     <button key={i} onClick={() => setSelectedReport(r)}
                       className={`px-4 py-2 rounded-xl text-xs font-semibold transition-all
                         ${selectedReport?.id === r.id || (!selectedReport && i === 0)
@@ -733,11 +756,11 @@ export default function DoctorPortal({ doctorName, doctorEmail }) {
                   ))}
                 </div>
                 {(() => {
-                  const rep = selectedReport || patientReports[patientReports.length - 1]
+                  const rep = selectedReport || patientReports[0]
                   const alreadyApproved = approvedRecs[rep.id]
                   return (
                     <div>
-                      <div className="grid grid-cols-3 gap-4 mb-5">
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-5">
                         {[
                           { l:"Total Tests", v:rep.metrics.length,                                                    c:"text-blue-900"   },
                           { l:"Risk Alerts", v:rep.metrics.filter(m=>m.status==="High"||m.status==="Low").length,     c:"text-red-500"    },
@@ -813,7 +836,7 @@ export default function DoctorPortal({ doctorName, doctorEmail }) {
                   onChange={e => setSelectedReport(patientReports.find(r => r.id === e.target.value) || null)}
                   className="w-full border border-slate-200 rounded-xl px-4 py-3 text-sm focus:outline-none focus:ring-2 focus:ring-blue-300 bg-white">
                   <option value="">— General diagnosis (not linked to a specific report) —</option>
-                  {[...patientReports].reverse().map(r => (
+                  {patientReports.map(r => (
                     <option key={r.id} value={r.id}>{r.reportType} — {r.date} — Score: {r.healthScore}</option>
                   ))}
                 </select>
@@ -961,11 +984,6 @@ export default function DoctorPortal({ doctorName, doctorEmail }) {
                       className="w-full border border-slate-200 rounded-xl px-4 py-3 text-sm focus:outline-none focus:ring-2 focus:ring-blue-300" />
                   </div>
                 </div>
-                <div>
-                  <label className="text-xs font-semibold text-slate-500 mb-2 block">Primary Condition</label>
-                  <input value={editCondition} onChange={e => setEditCondition(e.target.value)} placeholder="e.g. Hypertension"
-                    className="w-full border border-slate-200 rounded-xl px-4 py-3 text-sm focus:outline-none focus:ring-2 focus:ring-blue-300" />
-                </div>
                 <div className="flex items-center gap-3">
                   <button onClick={handleSavePatientInfo}
                     className="bg-green-600 hover:bg-green-700 text-white px-6 py-3 rounded-xl font-semibold text-sm transition-all">
@@ -1028,7 +1046,7 @@ export default function DoctorPortal({ doctorName, doctorEmail }) {
             : `${patients.length} registered patient${patients.length > 1 ? "s" : ""} — real data from reports`}
         </p>
       </div>
-      <div className="grid grid-cols-4 gap-4 mb-6">
+      <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-6">
         {[
           { l:"Total Patients", v:patients.length,                                  c:"text-blue-900",   bg:"bg-blue-50",   icon:"👥" },
           { l:"Critical",       v:patients.filter(p=>p.status==="Critical").length, c:"text-red-500",    bg:"bg-red-50",    icon:"🚨" },

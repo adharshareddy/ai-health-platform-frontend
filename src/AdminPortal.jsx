@@ -1,5 +1,4 @@
 import { useState, useEffect } from "react"
-import { getDiagnoses, saveDoctor } from "./App"
 import { apiGetAdminStats, apiGetAdminPatients, apiGetAdminDoctors, apiGetDoctorPatients, apiAssignPatient, apiUnassignPatient, apiGetPendingDoctors, apiApproveDoctor, apiRejectDoctor, apiExportExcel, apiGetAllAppointments, apiDownloadAdminSchedulePDF, apiDownloadAdminPatientRecordPDF } from "./services/api"
 
 const statusStyle = {
@@ -321,7 +320,6 @@ export default function AdminPortal() {
     } else {
       const newD = { ...doctorForm, id: doctorForm.email, role:"doctor", joinedDate: new Date().toLocaleDateString("en-IN", {day:"2-digit",month:"short",year:"numeric"}) }
       setDoctors(prev => [...prev, newD])
-      saveDoctor(newD)
     }
     setShowDoctorForm(false)
   }
@@ -405,26 +403,6 @@ export default function AdminPortal() {
   ]
 
   if (selected) {
-    const patientDiagnoses = getDiagnoses().filter(d => d.patientEmail === selected.email)
-    const patientReps = selected.patientReports || []
-
-    function getBestMetric(names) {
-      for (const rep of [...patientReps].reverse()) {
-        for (const name of names) {
-          const m = rep.metrics?.find(x => x.name.toLowerCase().includes(name.toLowerCase()))
-          if (m && m.value !== "—") return { value:m.value, status:m.status }
-        }
-      }
-      return { value:"—", status:"Normal" }
-    }
-
-    const vitals = [
-      { l:"Blood Pressure", ...getBestMetric(["blood pressure","systolic","bp"]), unit:"mmHg"  },
-      { l:"Blood Glucose",  ...getBestMetric(["glucose","sugar","fasting"]),       unit:"mg/dL" },
-      { l:"Cholesterol",    ...getBestMetric(["cholesterol","total chol"]),        unit:"mg/dL" },
-      { l:"Pulse Rate",     ...getBestMetric(["pulse","heart rate"]),              unit:"bpm"   },
-    ]
-
     return (
       <div>
         <BackBtn onClick={() => { setSelected(null); setSelectedReport(null); setSelectedTab("overview") }} label="← Back to Patients" />
@@ -585,7 +563,7 @@ export default function AdminPortal() {
 
       {tab==="overview" && (
         <>
-          <div className="grid grid-cols-4 gap-4 mb-5">
+          <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-5">
             {[
               { l:"Total Patients", v: stats?.total_patients ?? patients.length,                   c:"text-blue-900",  icon:"👥", goto:"patients"     },
               { l:"Total Doctors",  v: stats?.total_doctors  ?? doctors.length,                    c:"text-blue-900",  icon:"👨‍⚕️", goto:"doctors"     },
@@ -636,8 +614,8 @@ export default function AdminPortal() {
               <p className="text-slate-400 text-sm mt-2">Patients appear after registering on the platform.</p>
             </div>
           ) : (
-            <div className="bg-white rounded-2xl shadow-sm border border-slate-100 overflow-hidden">
-              <table className="w-full text-sm">
+            <div className="bg-white rounded-2xl shadow-sm border border-slate-100 overflow-x-auto">
+              <table className="w-full text-sm min-w-[640px]">
                 <thead>
                   <tr className="bg-blue-50 text-blue-900">
                     {["Patient","Age","Gender","Condition","Actions"].map(h => (
@@ -908,8 +886,8 @@ export default function AdminPortal() {
                 <p className="text-slate-400 text-sm">No {apptStatusFilter} appointments.</p>
               </div>
             ) : (
-              <div className="bg-white rounded-2xl shadow-sm border border-slate-100 overflow-hidden">
-                <table className="w-full text-sm">
+              <div className="bg-white rounded-2xl shadow-sm border border-slate-100 overflow-x-auto">
+                <table className="w-full text-sm min-w-[760px]">
                   <thead>
                     <tr className="bg-blue-50 text-blue-900">
                       {["Patient", "Doctor", "Specialization", "Date", "Time", "Status", "Reason"].map(h => (
@@ -956,7 +934,7 @@ export default function AdminPortal() {
       {tab==="analytics" && (
         <>
           <BackBtn onClick={() => setTab("overview")} />
-          <div className="grid grid-cols-2 gap-5">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
             <div className="bg-white rounded-2xl shadow-sm border border-slate-100 p-6">
               <h2 className="text-base font-semibold text-blue-900 mb-4">Patient Health Breakdown</h2>
               {patients.length === 0

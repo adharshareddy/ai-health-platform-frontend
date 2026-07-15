@@ -1,7 +1,7 @@
 import Analysis from "./Analysis"
 
 export default function Reports({
-  file, fileData, fileType, stage,
+  file, stage,
   analysisResult, analysisSaved, patientName,
   labs,
   onFileSelect, onUpload, onShowAnalysis,
@@ -30,7 +30,7 @@ export default function Reports({
         <h2 className="text-2xl font-bold text-blue-900 mb-2">Processing Your Report…</h2>
         <p className="text-slate-400 text-sm mb-6">Running OCR to extract lab values — this may take up to 60 seconds</p>
         <div className="flex justify-center gap-3 flex-wrap">
-          {["File uploaded", "Running EasyOCR", "Extracting lab values", "Building analysis"].map((s, i) => (
+          {["File uploaded", "Scanning report", "Extracting lab values", "Building analysis"].map((s, i) => (
             <span key={i} className="bg-blue-50 text-blue-600 text-xs font-semibold px-4 py-2 rounded-full animate-pulse">{s}</span>
           ))}
         </div>
@@ -56,9 +56,9 @@ export default function Reports({
             onChange={e => {
               const f = e.target.files[0]
               if (!f) return
-              const reader = new FileReader()
-              reader.onload = ev => onFileSelect(f, ev.target.result, f.type)
-              reader.readAsDataURL(f)
+              // The file goes straight to the server on "Upload & Analyze" —
+              // never read into memory / localStorage as base64.
+              onFileSelect(f)
             }} />
         </label>
         {file && (
@@ -79,7 +79,7 @@ export default function Reports({
               </button>
             </div>
             <p className="text-xs text-slate-400 mt-3">
-              Your report will be scanned with EasyOCR — only real extracted values are shown
+              Your report is scanned automatically — only real extracted values are shown
             </p>
           </div>
         )}

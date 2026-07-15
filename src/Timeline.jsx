@@ -20,11 +20,12 @@ export default function Timeline({ reports = [] }) {
     )
   }
 
-  const latest  = reports[reports.length - 1]
+  // Reports arrive newest-first — index 0 is the latest report.
+  const latest  = reports[0]
   const highest = reports.reduce((a,b) => a.healthScore > b.healthScore ? a : b)
   const lowest  = reports.reduce((a,b) => a.healthScore < b.healthScore ? a : b)
   const trend   = reports.length > 1
-    ? latest.healthScore - reports[reports.length-2].healthScore
+    ? latest.healthScore - reports[1].healthScore
     : null
 
   return (
@@ -59,7 +60,7 @@ export default function Timeline({ reports = [] }) {
       )}
 
       {/* Summary Stats */}
-      <div className="grid grid-cols-3 gap-4 mb-6">
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-6">
         <div className="bg-white rounded-2xl shadow-sm border border-slate-100 p-5">
           <p className="text-slate-400 text-xs mb-1">Latest Score</p>
           <p className={`text-4xl font-bold ${scoreColor(latest.healthScore)}`}>{latest.healthScore}</p>
@@ -79,7 +80,7 @@ export default function Timeline({ reports = [] }) {
 
       {/* Report Cards */}
       <div className="flex flex-col gap-4 mb-6">
-        {[...reports].reverse().map((r, i) => (
+        {reports.map((r, i) => (
           <div key={i} className="bg-white rounded-2xl shadow-sm border border-slate-100 p-5 hover:-translate-y-0.5 hover:shadow-md transition-all">
             <div className="flex items-center gap-5">
               {/* Index */}

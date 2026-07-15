@@ -1,8 +1,6 @@
 import { useState } from "react"
 import { useNavigate } from "react-router-dom"
-import { apiLogin } from "./services/api"
-
-const ADMIN_SECRET = "AIHEALTH@ADMIN2024"
+import { apiAdminLogin } from "./services/api"
 
 function getRoleFromToken(token) {
   try {
@@ -25,14 +23,10 @@ export default function AdminLogin() {
     e.preventDefault()
     setError("")
 
-    if (code !== ADMIN_SECRET) {
-      setError("Invalid access code")
-      return
-    }
-
     setLoading(true)
     try {
-      const data = await apiLogin(email, password)
+      // Email, password and access code are all verified server-side.
+      const data = await apiAdminLogin(email, password, code)
       const role = getRoleFromToken(data.access_token) || data.role
 
       if (role !== "admin") {

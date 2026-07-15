@@ -198,7 +198,9 @@ function DoctorCard({ doc, onSelect }) {
         </div>
       </div>
       <div className="flex items-center justify-between">
-        <span className="text-xs text-slate-400">⭐ 4.8 · {doc.patient_load ?? 0} patients</span>
+        <span className="inline-flex items-center gap-1 text-xs font-semibold text-green-700 bg-green-50 border border-green-100 px-2 py-0.5 rounded-full">
+          ✓ Verified Doctor
+        </span>
         <span className="text-xs font-semibold text-blue-600">Book →</span>
       </div>
     </button>

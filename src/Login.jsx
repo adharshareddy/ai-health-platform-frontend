@@ -299,15 +299,15 @@ export default function Login({ onLogin, onRegister }) {
   }
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-blue-950 via-blue-900 to-blue-800 flex items-center justify-center p-4">
-      <div className="w-full max-w-md">
+    <div className="min-h-screen bg-gradient-to-br from-blue-950 via-blue-900 to-blue-800 flex items-center justify-center px-4 py-8">
+      <div className="w-full max-w-md mx-auto">
         <div className="text-center mb-8">
           <div className="w-16 h-16 bg-white/20 rounded-2xl flex items-center justify-center text-3xl mx-auto mb-3 shadow-lg">🩺</div>
           <h1 className="text-white text-3xl font-bold">AI Health</h1>
           <p className="text-white/50 text-sm mt-1">Intelligence Platform</p>
         </div>
 
-        <div className="bg-white rounded-3xl p-8 shadow-2xl">
+        <div className="bg-white rounded-3xl p-6 sm:p-8 shadow-2xl">
           <h2 className="text-xl font-bold text-blue-900 text-center mb-1">
             {mode === "login" ? "Sign in to your account" : `Register as ${signupRole === "doctor" ? "a Doctor" : "a Patient"}`}
           </h2>

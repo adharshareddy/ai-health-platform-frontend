@@ -34,6 +34,11 @@ export async function apiLogin(email, password) {
   return res.data
 }
 
+export async function apiAdminLogin(email, password, accessCode) {
+  const res = await API.post('/admin/login', { email, password, access_code: accessCode })
+  return res.data
+}
+
 export async function apiRegister(data) {
   const res = await API.post('/auth/register', data)
   return res.data
@@ -128,6 +133,21 @@ export async function apiAddDoctorNote(data) {
 
 export async function apiGetPatientNotes(patientId) {
   const res = await API.get(`/doctors/notes/${patientId}`)
+  return res.data
+}
+
+export async function apiGetPatientReports(patientId) {
+  const res = await API.get(`/doctors/patients/${patientId}/reports`)
+  return res.data
+}
+
+export async function apiUpdatePatientInfo(patientId, data) {
+  const res = await API.patch(`/doctors/patients/${patientId}`, data)
+  return res.data
+}
+
+export async function apiGetMyDoctorNotes() {
+  const res = await API.get('/patients/me/notes')
   return res.data
 }
 
