@@ -1,5 +1,5 @@
 import { useState, useEffect } from "react"
-import { apiGetMyPredictions, apiGeneratePredictions, apiDownloadPredictionsPDF } from "./services/api"
+import { apiGetMyPredictions, apiGeneratePredictions, apiDownloadPredictionsPDF, apiGetPredictionReadiness } from "./services/api"
 
 const DISEASE_META = {
   diabetes:         { label: "Diabetes",              icon: "🍬", desc: "Blood sugar & insulin resistance risk"       },
@@ -17,13 +17,24 @@ const PRIORITY_ORDER = [
   "thyroid_disorder", "lipid_disorder", "urine_abnormality",
 ]
 
+const INPUT_LABELS = {
+  glucose: "blood glucose", cholesterol: "total cholesterol", ldl: "LDL", hdl: "HDL", triglycerides: "triglycerides",
+  creatinine: "creatinine", urea: "urea", hemoglobin: "haemoglobin", bilirubin: "bilirubin", direct_bilirubin: "direct bilirubin",
+  alkaline_phosphatase: "alkaline phosphatase", sgpt: "SGPT (ALT)", sgot: "SGOT (AST)", protein: "total protein", albumin: "albumin",
+  tsh: "TSH", t3: "T3", t4: "T4", bmi: "BMI", bp_systolic: "blood pressure", age: "your age (add it in Profile)",
+  gender: "your gender (add it in Profile)", chest_pain: "chest pain history", ecg: "ECG", exercise_test: "exercise test",
+  specific_gravity: "specific gravity", urine_ph: "urine pH", urine_protein: "urine protein", urine_glucose: "urine glucose",
+  urine_wbc: "urine WBC", urine_rbc: "urine RBC",
+}
+const listInputs = keys => keys.map(k => INPUT_LABELS[k] || k).join(", ")
+
 function riskStyle(level) {
   if (level === "High")   return { bar: "bg-rose-500",   text: "text-rose-600",   badge: "bg-rose-50 text-rose-700 border-rose-200",   ring: "border-rose-200"   }
   if (level === "Medium") return { bar: "bg-amber-400",  text: "text-amber-600",  badge: "bg-amber-50 text-amber-700 border-amber-200", ring: "border-amber-200"  }
   return                         { bar: "bg-emerald-500",text: "text-emerald-600",badge: "bg-emerald-50 text-emerald-700 border-emerald-200", ring: "border-emerald-200" }
 }
 
-function RiskCard({ disease, prediction }) {
+function RiskCard({ disease, prediction, info }) {
   const meta  = DISEASE_META[disease] || { label: disease, icon: "🔬", desc: "" }
   const pct   = prediction ? Math.round(prediction.risk_score * 100) : null
   const level = prediction?.risk_level ?? null
@@ -58,11 +69,21 @@ function RiskCard({ disease, prediction }) {
               <div className={`h-full rounded-full transition-all duration-700 ${s.bar}`} style={{ width: `${pct}%` }} />
             </div>
           </div>
+          {info?.assumed?.length > 0 && (
+            <p className="text-[11px] text-slate-500">Not in your reports, so typical values were assumed: {listInputs(info.assumed)}.</p>
+          )}
           {date && <p className="text-[11px] text-slate-400 text-right">Last checked: {date}</p>}
         </>
       ) : (
-        <div className="flex items-center justify-center h-14 bg-slate-50 rounded-xl">
-          <p className="text-xs text-slate-400">No prediction yet — click Run below</p>
+        <div className="flex flex-col items-center justify-center min-h-14 bg-slate-50 rounded-xl px-3 py-2 text-center">
+          {info && !info.ready ? (
+            <>
+              <p className="text-xs font-semibold text-slate-600">Not enough data</p>
+              <p className="text-[11px] text-slate-500 mt-0.5">Needs: {listInputs(info.missing)}</p>
+            </>
+          ) : (
+            <p className="text-xs text-slate-400">No score yet. Click Run Predictions.</p>
+          )}
         </div>
       )}
     </div>
@@ -71,6 +92,7 @@ function RiskCard({ disease, prediction }) {
 
 export default function Predictions({ user }) {
   const [predictions, setPredictions] = useState([])
+  const [readiness, setReadiness]     = useState({})
   const [loading, setLoading]         = useState(true)
   const [running, setRunning]         = useState(false)
   const [downloading, setDownloading] = useState(false)
@@ -80,8 +102,9 @@ export default function Predictions({ user }) {
 
   async function fetchPredictions() {
     try {
-      const data = await apiGetMyPredictions()
+      const [data, info] = await Promise.all([apiGetMyPredictions(), apiGetPredictionReadiness().catch(() => [])])
       setPredictions(data || [])
+      setReadiness(Object.fromEntries((Array.isArray(info) ? info : []).map(i => [i.disease, i])))
     } catch {
       setPredictions([])
     } finally {
@@ -125,11 +148,8 @@ export default function Predictions({ user }) {
   const diseases = PRIORITY_ORDER.filter(d => d in DISEASE_META)
   const hasPredictions = diseases.some(d => latest[d])
 
-  const overallRisk = (() => {
-    const scores = diseases.map(d => latest[d]?.risk_score ?? 0)
-    const avg = scores.reduce((a, b) => a + b, 0) / scores.length
-    return avg
-  })()
+  const scored  = diseases.filter(d => latest[d])
+  const flagged = scored.filter(d => latest[d].risk_level !== "Low")
 
   if (loading) return (
     <div className="flex items-center justify-center h-64">
@@ -143,7 +163,7 @@ export default function Predictions({ user }) {
   return (
     <div>
       {/* Header */}
-      <div className="flex items-start justify-between mb-6">
+      <div className="flex flex-wrap items-start justify-between gap-3 mb-6">
         <div>
           <h1 className="text-2xl font-bold text-slate-800">Disease Risk Predictions</h1>
           <p className="text-slate-500 text-sm mt-1">ML models trained on medical datasets — updated each time you run</p>
@@ -188,33 +208,22 @@ export default function Predictions({ user }) {
         </div>
       )}
 
-      {/* Overall risk summary bar */}
       {hasPredictions && (
-        <div className="bg-white rounded-2xl border border-slate-200 shadow-sm px-6 py-4 mb-5 flex items-center gap-6">
-          <div className="flex-1">
-            <p className="text-xs text-slate-400 mb-1">Overall Risk Score</p>
-            <div className="h-3 bg-slate-100 rounded-full overflow-hidden">
-              <div
-                className={`h-full rounded-full transition-all duration-700 ${
-                  overallRisk >= 0.7 ? "bg-rose-500" : overallRisk >= 0.4 ? "bg-amber-400" : "bg-emerald-500"
-                }`}
-                style={{ width: `${Math.round(overallRisk * 100)}%` }}
-              />
-            </div>
-          </div>
-          <div className="text-right flex-shrink-0">
-            <p className={`text-3xl font-black ${
-              overallRisk >= 0.7 ? "text-rose-600" : overallRisk >= 0.4 ? "text-amber-600" : "text-emerald-600"
-            }`}>{Math.round(overallRisk * 100)}%</p>
-            <p className="text-xs text-slate-400">avg across {diseases.length} models</p>
-          </div>
+        <div className="bg-white rounded-2xl border border-slate-200 shadow-sm px-6 py-4 mb-5">
+          <p className="text-sm font-semibold text-slate-800">
+            {flagged.length === 0 ? "No raised risk found" : `${flagged.length} of ${scored.length} checked need attention`}
+          </p>
+          <p className="text-xs text-slate-500 mt-1">
+            {scored.length} of {diseases.length} conditions had enough data to check.
+            {flagged.length > 0 && ` Please discuss with a doctor: ${flagged.map(x => DISEASE_META[x].label).join(", ")}.`}
+          </p>
         </div>
       )}
 
       {/* Risk cards grid */}
-      <div className="grid grid-cols-2 gap-4 mb-6">
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 mb-6">
         {diseases.map(d => (
-          <RiskCard key={d} disease={d} prediction={latest[d] || null} />
+          <RiskCard key={d} disease={d} prediction={latest[d] || null} info={readiness[d]} />
         ))}
       </div>
 

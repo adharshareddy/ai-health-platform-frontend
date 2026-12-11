@@ -1,3 +1,4 @@
+import Trends from "./Trends"
 export default function Timeline({ reports = [] }) {
   const scoreColor = s => s >= 80 ? "text-green-600" : s >= 60 ? "text-yellow-600" : "text-red-500"
   const scoreBg    = s => s >= 80 ? "bg-green-50"    : s >= 60 ? "bg-yellow-50"    : "bg-red-50"
@@ -77,6 +78,8 @@ export default function Timeline({ reports = [] }) {
           <p className="text-slate-400 text-xs mt-1">Total records</p>
         </div>
       </div>
+
+      <Trends reports={reports} />
 
       {/* Report Cards */}
       <div className="flex flex-col gap-4 mb-6">

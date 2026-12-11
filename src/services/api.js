@@ -111,6 +111,11 @@ export async function apiGetMyPredictions() {
   return res.data
 }
 
+export async function apiGetPredictionReadiness() {
+  const res = await API.get('/predictions/readiness')
+  return res.data
+}
+
 export async function apiGetPatientPredictions(patientId) {
   const res = await API.get(`/predictions/${patientId}`)
   return res.data
